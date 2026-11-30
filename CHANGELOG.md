@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.9.1](https://github.com/buka-ltd/npm.nestjs-kit/compare/v4.9.0...v4.9.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* 并发解密共享 DEK 时不再被清零 ([63d3395](https://github.com/buka-ltd/npm.nestjs-kit/commit/63d33958f3c1c1b097fcb82fb28d8ac34d9378d4))
+
 ## [4.9.0](https://github.com/buka-ltd/npm.nestjs-kit/compare/v4.8.0...v4.9.0) (2026-11-28)
 
 
