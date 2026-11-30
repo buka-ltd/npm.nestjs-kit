@@ -87,36 +87,42 @@ export class EnvelopeEncryptionV1Cipher implements EnvelopeEncryptionCipher {
     }
 
     // 1. 从 OpenBao 解密 DEK
-    const dek = await this.kmsProvider.decryptDek(
+    const sharedDek = await this.kmsProvider.decryptDek(
       cmd.envelope.kekId,
       cmd.envelope.kekVersion,
       cmd.envelope.dek,
     )
 
-    // 2. 使用 DEK 解密数据
-    const decipher = createDecipheriv(
-      this.algorithm,
-      dek,
-      cmd.payload.cipherIv,
-      { authTagLength: 16 },
-    )
+    // KMS 的 DEK 缓存与并发去重会把同一个 Buffer 交给多个调用方；
+    // 使用私有副本解密并清零副本，避免一个调用清零共享 DEK 后其他并发解密失败。
+    const dek = Buffer.from(sharedDek)
 
-    // 3. 构建 AAD（包含 kekId）
-    const aad = this.buildAad(cmd.envelope.kekId, cmd.extraAad)
-    decipher.setAAD(aad)
+    try {
+      // 2. 使用 DEK 解密数据
+      const decipher = createDecipheriv(
+        this.algorithm,
+        dek,
+        cmd.payload.cipherIv,
+        { authTagLength: 16 },
+      )
 
-    // 4. 设置认证标签
-    decipher.setAuthTag(cmd.payload.cipherTag)
+      // 3. 构建 AAD（包含 kekId）
+      const aad = this.buildAad(cmd.envelope.kekId, cmd.extraAad)
+      decipher.setAAD(aad)
 
-    // 5. 解密
-    const decrypted = Buffer.concat([
-      decipher.update(cmd.payload.ciphertext),
-      decipher.final(),
-    ])
+      // 4. 设置认证标签
+      decipher.setAuthTag(cmd.payload.cipherTag)
 
-    // 6. 清除内存中的 DEK
-    dek.fill(0)
+      // 5. 解密
+      const decrypted = Buffer.concat([
+        decipher.update(cmd.payload.ciphertext),
+        decipher.final(),
+      ])
 
-    return decrypted
+      return decrypted
+    } finally {
+      // 6. 清除内存中的 DEK 副本
+      dek.fill(0)
+    }
   }
 }
