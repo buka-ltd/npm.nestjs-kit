@@ -32,8 +32,14 @@ export class Urn {
       throw new Error(`Invalid domain: ${domain}`)
     }
     if (resource !== undefined) {
-      for (const seg of resource.split(':')) {
-        if (!/^(?:\*{1,2}|[a-z0-9][a-z0-9-]*)$/.test(seg)) {
+      const segments = resource.split(':')
+      for (let i = 0; i < segments.length; i++) {
+        const seg = segments[i]
+        // 第一段是资源类型，必须字母开头；后续段是资源 ID，允许数字开头（UUID、自增 ID）
+        const pattern = i === 0
+          ? /^(?:\*{1,2}|[a-z][a-z0-9-]*)$/
+          : /^(?:\*{1,2}|[a-z0-9][a-z0-9-]*)$/
+        if (!pattern.test(seg)) {
           throw new Error(`Invalid resource segment: '${seg}' in '${resource}'`)
         }
       }
