@@ -102,6 +102,7 @@ src/modules/<module-name>/
 │       ├── dto/            # 该功能独占的 DTO
 │       ├── constants/      # 该功能独占的常量/策略
 │       ├── schema/         # 该功能对外的 OpenAPI schema 片段(可选)
+│       ├── <subresource>.controller.ts  # 该功能独占的 HTTP 控制器(可选)
 │       └── <feature-entry>.ts   # 功能实现入口(如 provider)
 ├── services/       # 模块自身的业务逻辑(主 service + 按复杂度拆出的 provider;写法见 references/service.md)
 ├── subscribers/    # MikroORM 订阅者(可选)
@@ -111,15 +112,15 @@ src/modules/<module-name>/
 
 ### features 子目录
 
-默认仍按文件类型扁平组织;仅当**同一模块承载多个可独立演进的能力**(如一种凭据实现、一个子域)时,才为该能力建 `features/<feature-name>/`,把它的实现、`dto/`、`constants/`、`schema/` 一起收拢。只有一个能力的模块保持扁平,不要预先套壳。
+默认仍按文件类型扁平组织;仅当**同一模块承载多个可独立演进的能力**(如一种凭据实现、一个子域)时,才为该能力建 `features/<feature-name>/`,把它的 controller、实现、`dto/`、`constants/`、`schema/` 一起收拢。只有一个能力的模块保持扁平,不要预先套壳。
 
 - **判据**:能力自身有独立的对外契约(自己的请求 DTO、策略/常量、schema),且与模块内其它能力可以分别演进;或该能力以插件方式注册(如 `CredentialProvider`),宿主模块不应出现它的类型分支。
 - **按能力分组,不按文件类型分组**:是 `features/sms-credential/`,不是 `features/dto/`、`features/services/`;子目录名 kebab-case,用能力名。
-- **能力内沿用文件类型目录**:`features/<feature-name>/` 下仍是 `dto/`、`constants/`、`schema/`(可选)加实现入口文件;需要时再加 `commands/`、`services/`、`types/`、`utils/`,不发明新的目录名。
+- **能力内沿用文件类型目录**:`features/<feature-name>/` 下仍是 `dto/`、`constants/`、`schema/`(可选)加实现入口文件;需要时再加 `commands/`、`services/`、`types/`、`utils/`,不发明新的目录名。feature 独占的 controller 直接放 feature 根(`<subresource>.controller.ts`),不建 `controllers/` 目录。
 - **只分层一级**:`features/<feature-name>/` 之下不再嵌套 `features/`;能力继续膨胀到需要独立注册时,拆成独立模块。
-- **归属与注册**:feature 内不建 `<module-name>.module.ts` 与 controller;宿主模块的 `<module-name>.module.ts` 从 `./features/<feature-name>/...` import 实现,并放进 `providers`/`exports`。
+- **归属与注册**:feature 内不建 `<module-name>.module.ts`;feature 可以有自己的 controller,但注册权仍在宿主模块——宿主模块的 `<module-name>.module.ts` 从 `./features/<feature-name>/...` import controller 与实现,controller 放进 `controllers`,其它实现放进 `providers`/`exports`。
 - **对外导入面**:feature 的 `dto/`、`types/`、`schema/` 可被其他模块以完整路径 import(`~/modules/<module>/features/<feature-name>/...`);实现(provider、内部工具)不对外。被多个模块共用、又不属于任何模块的纯契约,按「跨模块共享层」下沉到 `src/shared/`。
-- **模块级目录只留公共部分**:`entities/`、模块级 `commands/`、`services/` 与共享常量留在模块根;feature 独占的 DTO、常量/策略、schema 与实现搬进 feature 目录,搬移后删除空目录并更新所有引用路径。
+- **模块级目录只留公共部分**:`entities/`、模块级 `commands/`、`services/` 与共享常量留在模块根;feature 独占的 controller、DTO、常量/策略、schema 与实现搬进 feature 目录,搬移后删除空目录并更新所有引用路径。
 
 ### 各目录职责边界
 
@@ -128,7 +129,7 @@ src/modules/<module-name>/
 - **decorators/**:自定义装饰器(可直接跨模块 import 共享);复用度高的下沉共享层(`src/shared/`,见「跨模块共享层」)
 - **dto/**:模块自身(不属于某个 feature)的对外数据结构(请求/响应),内部类型放 `types/`;requests 与 responses 分开放;feature 独占的 DTO 放该 feature 的 `dto/`
 - **entities/**:只放 MikroORM 实体
-- **features/**:模块内可独立演进能力的收拢目录(如 `sms-credential`),按需创建;创建后该能力的实现、dto、constants、schema 不再散落在模块级目录
+- **features/**:模块内可独立演进能力的收拢目录(如 `sms-credential`),按需创建;创建后该能力的 controller、实现、dto、constants、schema 不再散落在模块级目录
 - **services/**:模块自身(不属于某个 feature)的业务逻辑;主 service 与按复杂度拆出的子 service/provider 同放此目录——拆分信号与不拆时机见 [references/service.md](references/service.md)(本条目只定目录归属)
 - **exceptions** 不建目录:集中一个文件 `<module-name>.exceptions.ts`,所有 `@ModuleExceptions` 声明都写在这里
 - **types/**:模块内部类型,可直接跨模块 import 共享;**utils/**:模块私有工具函数,通常不共享,只在有多个文件共用的工具函数时才建
@@ -183,7 +184,7 @@ src/shared/<name>/
 ## 注意事项
 
 - DTO 应放入对应子目录:`requests/` 用于请求参数,`responses/` 用于响应体——两者混放会破坏对外结构的一致性
-- `features/` 是模块内分组而非拆模块:不新增 NestJS 模块与 controller,注册与导出仍由宿主模块负责
+- `features/` 是模块内分组而非拆模块:不新增 NestJS 模块,feature 可以有自己的 controller,但注册与导出仍由宿主模块负责
 - `src/shared/` 只放跨模块纯契约,不放"什么都能塞"的公共工具箱;只有一个模块使用的能力留在模块内
 - 移动/重命名文件时同步检查:类名与文件名的一一对应、operationId 是否仍全局唯一、JSDoc 是否随迁、command→DTO 映射是否同步(operationId/JSDoc 规则见 [references/controller.md](references/controller.md))
 

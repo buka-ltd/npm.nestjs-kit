@@ -13,9 +13,10 @@
 ```
 src/modules/<module-name>/<module-name>.controller.ts    # 主 controller
 src/modules/<module-name>/<subresource>.controller.ts    # 拆出的子 controller
+src/modules/<module-name>/features/<feature-name>/<subresource>.controller.ts  # feature 独占的 controller
 ```
 
-目录与文件命名见 [SKILL.md 「业务模块目录组织」章](../SKILL.md#业务模块目录组织)(一个 controller 一个文件)。
+controller 归属模块根或它服务的那一个 feature:实现与契约收在 feature 内时,controller 跟着进 feature 目录,不建 `controllers/`;注册仍由宿主模块的 `controllers` 列表负责。目录与文件命名见 [SKILL.md 「业务模块目录组织」章](../SKILL.md#业务模块目录组织)(一个 controller 一个文件)。
 
 ## 速查表
 
