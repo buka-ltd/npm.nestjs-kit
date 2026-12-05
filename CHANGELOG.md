@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.9.2](https://github.com/buka-ltd/npm.nestjs-kit/compare/v4.9.1...v4.9.2) (2026-12-05)
+
+
+### Bug Fixes
+
+* 修正 URN resource 第一段必须以字母开头 ([0d9c348](https://github.com/buka-ltd/npm.nestjs-kit/commit/0d9c348d43300ec9fb5b78358c56dee63167a2cc))
+
 ## [4.9.1](https://github.com/buka-ltd/npm.nestjs-kit/compare/v4.9.0...v4.9.1) (2026-11-30)
 
 
