@@ -119,12 +119,12 @@ export class AppModule {}
 
 模块自动记录每个 HTTP 请求的完成日志，包含：
 
-- 请求方法、URL
+- 请求方法、路径（URL 只记录路径，不包含 query string 与 fragment）
 - 响应状态码
 - 响应耗时（`responseTime`，毫秒）
-- 请求 ID（优先上游 `X-Request-Id` 头，否则自动生成 UUID）
+- 请求 ID（优先复用请求已有 ID，其次上游 `X-Request-Id` 头，否则自动生成 UUID）
 
-健康检查端点 `/api/v1/health` 的请求会被自动忽略，避免日志噪音。
+默认记录所有请求，不内置任何路径过滤。如需忽略健康检查等端点，由应用自行配置 `autoLogging.ignore`。
 
 ## @InjectLogger 装饰器
 
@@ -279,6 +279,142 @@ export class UserController {
   }
 }
 ```
+
+
+## HTTP 访问日志事件（HttpAccessLogModule）
+
+`HttpAccessLogModule` 在 `LoggerModule` 的基础上输出固定事件 `network.access`，并提供请求上下文与扩展字段机制。使用前需先注册 `LoggerModule`。
+
+### `network.access` 是什么
+
+`network.access` 是 kit 定义的 HTTP 访问请求完成事件契约：**每次 HTTP 请求结束输出一条**（默认不采样；是否跳过由应用配置的 `ignore` 决定），记录这次请求在传输层的结果。
+
+- `network.access` 不是业务操作日志，也不是网络流量日志；`result` 只表示 HTTP 响应结果（`statusCode` 在 100–399 为 `succeeded`，否则 `failed`；无法读取状态码时按 0 记为 `failed`），不代表业务操作成败。
+- 事件名固定为 `network.access`，由 `HttpAccessLogModule` 直接输出；它与 `LoggerModule` 默认的 nestjs-pino `request completed` 日志是两条独立日志，互不替代，可同时存在。
+- 事件不记录请求体、query string、cookie、Authorization 等敏感内容。
+
+事件字段：
+
+| 字段 | 含义 |
+| --- | --- |
+| `event` | 固定为 `network.access` |
+| `method` | HTTP 请求方法 |
+| `path` | 请求路径，去掉 query 与 fragment；Fastify 有路由模板时优先使用路由模板 |
+| `statusCode` | 响应状态码；无法读取时为 `0` |
+| `responseTime` | 响应耗时（毫秒） |
+| `result` | HTTP 结果：`succeeded` / `failed`（未知状态码记为 `failed`） |
+| `reqId` | 请求 ID，优先复用请求已有 ID；否则取 `X-Request-Id`，最后生成 UUID。已有 ID 会被写入请求，以便与 pino 请求日志关联 |
+| `clientIp` | 框架解析的客户端地址；经过反向代理时由应用配置信任代理 |
+| `userAgent` | User-Agent，超过 512 字符会截断 |
+| `subjectUrn` | 默认 `null`；由 `@AccessLogContributor()` 扩展提供，kit 不解析身份 |
+
+### 配置
+
+直接导入 `HttpAccessLogModule` 时不过滤任何请求。需要跳过健康检查等路径时，使用 `HttpAccessLogModule.register` 传入 `ignore`：
+
+```typescript
+import { HttpAccessLogModule, LoggerModule } from '@buka/nestjs-kit'
+
+@Module({
+  imports: [
+    LoggerModule.register({ serviceName: 'my-service' }),
+    HttpAccessLogModule.register({
+      ignore: ({ path }) => path.startsWith('/health'),
+    }),
+  ],
+})
+export class AppModule {}
+```
+
+`ignore` 接收 `{ request, method, path, reqId, clientIp, userAgent }`，返回 `true` 表示本次不输出 `network.access`。健康检查等路径策略属于应用选择，kit 不内置默认排除规则。`ignore` 回调抛错时不会跳过该请求，仍会输出访问日志。
+
+### 请求上下文
+
+`HttpRequestContextService` 用 `AsyncLocalStorage` 保存当前请求的 `reqId` / `clientIp` / `userAgent`：
+
+- 在 HTTP 请求内注入该服务并调用 `getRequestFields()`，读到当前请求的三个字段；
+- Fastify 与 Express 的请求处理链（含异步 handler）内均可读取；Fastify 会在 body 解析后的 `preValidation` 阶段重新进入上下文；
+- 在 CLI、队列任务等非 HTTP 入口调用时，返回 `{ reqId: null, clientIp: null, userAgent: null }`；
+- 该服务只提供读取，不会自动把字段写进业务日志。**业务事件日志**（例如登录、注销、配置变更事件）需要自己合并这些字段；`network.access` 的扩展字段则使用下面的 contributor 机制。
+
+### 自定义扩展字段（@AccessLogContributor）
+
+`network.access` 的基础字段只有请求方法、路径、状态码、耗时和请求公共字段。业务需要补充操作者、租户、资源类型等字段时，不要在每个 controller 里手工拼日志，而是声明一个 **访问日志 contributor**，由 kit 在请求结束时统一调用并合并字段。
+
+#### 1. 编写 contributor
+
+contributor 就是一个普通 Nest provider，额外标注 `@AccessLogContributor()` 并实现 `AccessLogContributorInterface`：
+
+```typescript
+import { Injectable } from '@nestjs/common'
+import {
+  AccessLogContributor,
+  type AccessLogContext,
+  type AccessLogContributorInterface,
+} from '@buka/nestjs-kit'
+
+interface RequestWithAccessInfo {
+  tenantId?: string
+  actorId?: string
+}
+
+@Injectable()
+@AccessLogContributor()
+export class RequestAccessLogContributor implements AccessLogContributorInterface {
+  contribute(context: AccessLogContext): Record<string, unknown> {
+    const request = context.request as RequestWithAccessInfo
+
+    // 只读请求内存状态；异步签名不适用，不能访问数据库或网络
+    return {
+      tenantId: request.tenantId ?? null,
+      actorId: request.actorId ?? null,
+    }
+  }
+}
+```
+
+`@AccessLogContributor()` 只负责打上 Discovery 标记，**不会代替 `@Injectable()`**；即使 contributor 通过构造函数注入其他 provider，也必须声明 `@Injectable()`。
+
+#### 2. 放进 Nest 模块的 providers
+
+```typescript
+@Module({
+  providers: [RequestAccessLogContributor],
+})
+export class RequestLogModule {}
+```
+
+把该模块加入应用的 `imports` 即可。`AccessLogContributorRegistry` 会在应用启动时用 `DiscoveryService` 自动发现所有 providers 中带标记的类，不需要手动注册到 `AccessLogContributorRegistry`，也不需要在请求里调用它。
+
+#### 3. 输出结果
+
+上面的 contributor 会让每条 `network.access` 多出 `tenantId` 与 `actorId`：
+
+```json
+{
+  "event": "network.access",
+  "method": "POST",
+  "path": "/orders",
+  "statusCode": 201,
+  "responseTime": 12,
+  "result": "succeeded",
+  "reqId": "req-1",
+  "clientIp": "203.0.113.10",
+  "userAgent": "Mozilla/5.0 ...",
+  "subjectUrn": null,
+  "tenantId": "tenant-demo",
+  "actorId": "user-42"
+}
+```
+
+#### 行为约定
+
+- **调用时机**：请求结束、响应完成后调用；`ignore` 返回 `true` 的请求不会调用 contributor。
+- **同步且只读**：`contribute` 必须是同步方法，只能读取请求内存中的状态；不得访问数据库、缓存或网络，也不要把请求体原样放回日志。
+- **多个 contributor**：可以同时存在多个 contributor，都会被执行；按类名字典序（稳定、与 locale 无关）依次合并。非保留字段同名时，按该顺序靠后的 contributor 覆盖前面的，建议使用稳定且不冲突的字段名。
+- **保留字段**：`event`、`method`、`path`、`statusCode`、`responseTime`、`result`、`reqId`、`clientIp`、`userAgent` 为 kit 保留字段，contributor 返回这些键会被忽略；`__proto__`、`constructor`、`prototype` 也会被忽略；`subjectUrn` 是预留的扩展字段（默认 `null`），可由 contributor 填写。
+- **失败隔离**：单个 contributor 抛错（含返回对象读取字段时抛错）只跳过该 contributor，不影响其他 contributor、`network.access` 输出，更不影响原 HTTP 响应。
+- **可观察的上下文**：`AccessLogContext` 提供 `request`（FastifyRequest / Express Request）、`method`、`path`、`statusCode`、`responseTime`、`result` 以及 `reqId` / `clientIp` / `userAgent`。请求对象可用于读取中间件或 guard 事先挂在请求上的字段，但不要在 contributor 中发起新的异步查询。
 
 ## 注意事项
 

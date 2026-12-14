@@ -78,7 +78,7 @@ export class OrderService {
 
 ## HTTP 自动日志
 
-模块自动为每个请求输出完成日志:方法、URL、状态码、`responseTime`、`reqId`(优先上游 `X-Request-Id`,否则生成 UUID)。**健康检查端点 `/api/v1/health` 自动忽略**(避免噪音)。生产日志形如:
+模块自动为每个请求输出完成日志:方法、路径(URL 只记录路径,不含 query string 与 fragment)、状态码、`responseTime`、`reqId`(优先复用请求已有 ID,其次上游 `X-Request-Id`,否则生成 UUID)。默认不过滤任何路径;需要忽略健康检查等端点时由应用配置 `autoLogging.ignore`。生产日志形如:
 
 ```json
 { "level": "info", "time": "...", "reqId": "...", "service": "user-service", "environment": "production", "msg": "request completed", "req": { "method": "GET", "url": "/api/users" }, "res": { "statusCode": 200 }, "responseTime": 42 }
@@ -96,6 +96,28 @@ export class AppLoggerConfig extends LoggerConfig {}
 ```
 
 字段默认值与上表一致(`pretty` 用 `ToBoolean` 转换,`level` 用 `@IsIn` 校验)。该配置类配合 `@buka/nestjs-config` 的模块注入使用(`ConfigModule.inject(AppLoggerConfig, LoggerModule, ...)`)。
+
+
+## HTTP 访问日志(HttpAccessLogModule)
+
+- `network.access` 是 kit 定义的 HTTP 请求完成事件:每次请求结束输出一条(默认不采样),`result` 只表示 HTTP 状态结果(`statusCode` 在 100–399 为 `succeeded`,否则 `failed`,未知状态码记为 `failed`),不表示业务操作成败;与 nestjs-pino 的 `request completed` 是两条独立日志
+- 与 `LoggerModule` 一起使用 `HttpAccessLogModule`(自动适配 Fastify / Express);默认不过滤任何路径,需要排除健康检查等端点时用 `HttpAccessLogModule.register({ ignore: ({ path }) => ... })`
+- 请求上下文可通过注入 `HttpRequestContextService` 读取当前请求的 `reqId` / `clientIp` / `userAgent`(`getRequestFields()`,无请求上下文时全为 `null`;Fastify/Express 的异步 handler 内均可读取);它不会自动写入业务事件日志,业务事件需自行合并
+- 自定义扩展字段用 `@AccessLogContributor()`,不要在每个 controller 手工拼日志:
+  ```typescript
+  @Injectable()
+  @AccessLogContributor()
+  export class RequestAccessLogContributor implements AccessLogContributorInterface {
+    contribute(context: AccessLogContext): Record<string, unknown> {
+      const request = context.request as { tenantId?: string; actorId?: string }
+      return { tenantId: request.tenantId ?? null, actorId: request.actorId ?? null }
+    }
+  }
+  ```
+  把它放进任意业务模块的 `providers` 即可,启动时由 `AccessLogContributorRegistry` 自动发现,不需要手动注册;`@AccessLogContributor()` 不等于 `@Injectable()`,注入依赖时两者都要写
+- contributor 在请求响应完成后同步调用,只读请求内存状态,不访问数据库/网络;可读 `context.request` 上中间件/guard 挂好的字段;抛错(含返回对象读取异常)会被跳过,不影响响应;多个 contributor 按类名字典序(与 locale 无关)合并,非保留字段同名时后者覆盖前者
+- 自定义字段不能覆盖 `event` / `method` / `path` / `statusCode` / `responseTime` / `result` / `reqId` / `clientIp` / `userAgent`;`__proto__` / `constructor` / `prototype` 也会被忽略;`subjectUrn` 可由 contributor 填写
+- 完整示例、输出结果与字段说明见 `docs/logger.md`
 
 ## 注意事项
 

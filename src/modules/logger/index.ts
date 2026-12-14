@@ -1,4 +1,5 @@
 export { Logger, LoggerErrorInterceptor } from 'nestjs-pino'
+export * from './http-access-log/index'
 export { LoggerModule } from './logger.module'
 export { InjectLogger } from './decorators/inject-logger.decorator'
 export { LoggerConfig } from './logger.config'

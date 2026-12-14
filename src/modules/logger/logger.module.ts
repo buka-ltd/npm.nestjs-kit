@@ -3,6 +3,7 @@ import { LoggerModule as PinoLoggerModule, LoggerErrorInterceptor, Params } from
 import type { IncomingMessage, ServerResponse } from 'http'
 import { stdSerializers } from 'pino'
 import { LoggerModuleOptions } from './types/logger-module-options'
+import { resolveRequestId, serializeRequestUrl } from './utils/request'
 
 /**
  * 统一日志模块
@@ -72,9 +73,8 @@ export class LoggerModule {
 
         level,
 
-        // 请求 ID：优先上游 X-Request-Id，否则 crypto.randomUUID()
-        genReqId: (req: IncomingMessage) => (req.headers['x-request-id'] as string)
-          || crypto.randomUUID(),
+        // 请求 ID：优先复用已有 ID，其次上游 X-Request-Id，否则 crypto.randomUUID()
+        genReqId: (req: IncomingMessage) => resolveRequestId(req),
 
         autoLogging: options.autoLogging,
 
@@ -86,7 +86,7 @@ export class LoggerModule {
         serializers: {
           req: (req: IncomingMessage) => ({
             method: req.method,
-            url: req.url,
+            url: serializeRequestUrl(req),
           }),
           res: (res: ServerResponse) => ({
             statusCode: res.statusCode,

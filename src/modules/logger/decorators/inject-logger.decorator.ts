@@ -13,7 +13,7 @@ import { InjectPinoLogger } from 'nestjs-pino'
  */
 export function InjectLogger(context?: string): ParameterDecorator {
   return (target, propertyKey, parameterIndex) => {
-    const ctx = context || target.constructor.name
+    const ctx = context || (typeof target === 'function' ? target.name : target.constructor.name)
     InjectPinoLogger(ctx)(target, propertyKey, parameterIndex)
   }
 }
