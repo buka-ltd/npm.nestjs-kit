@@ -1,5 +1,17 @@
 # Changelog
 
+## [4.10.0](https://github.com/buka-ltd/npm.nestjs-kit/compare/v4.9.1...v4.10.0) (2026-12-14)
+
+
+### Features
+
+* **logger:** 新增 HTTP 访问日志与请求上下文 ([9485794](https://github.com/buka-ltd/npm.nestjs-kit/commit/9485794b44bfcd60638a15b76a1c79b9c78a30e3))
+
+
+### Bug Fixes
+
+* 修正 URN resource 第一段必须以字母开头 ([0d9c348](https://github.com/buka-ltd/npm.nestjs-kit/commit/0d9c348d43300ec9fb5b78358c56dee63167a2cc))
+
 ## [4.9.1](https://github.com/buka-ltd/npm.nestjs-kit/compare/v4.9.0...v4.9.1) (2026-11-30)
 
 
