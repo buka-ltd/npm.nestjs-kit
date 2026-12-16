@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.11.0](https://github.com/buka-ltd/npm.nestjs-kit/compare/v4.10.0...v4.11.0) (2026-12-16)
+
+
+### Features
+
+* **exception:** 支持数据库可用性错误分类与通用错误响应 ([d6cacea](https://github.com/buka-ltd/npm.nestjs-kit/commit/d6caceae104c5c0c7056f5bdb80a717c4c5a3119))
+
 ## [4.10.0](https://github.com/buka-ltd/npm.nestjs-kit/compare/v4.9.1...v4.10.0) (2026-12-14)
 
 
