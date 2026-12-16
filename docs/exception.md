@@ -29,11 +29,18 @@ ExceptionModule.register({ systemId: 1001 });
 
 // 使用 Crockford Base32 字符串（等价于上面的 1001）
 ExceptionModule.register({ systemId: "Z9" });
+
+// 内部服务且需要按数据库细分码分支时，显式关闭收敛
+ExceptionModule.register({
+  systemId: "Z9",
+  databaseErrorResponse: "specific",
+});
 ```
 
-| 选项       | 类型               | 必填 | 说明                                                                                               |
-| ---------- | ------------------ | ---- | -------------------------------------------------------------------------------------------------- |
-| `systemId` | `number \| string` | 是   | 系统 ID（0 - 1048575），全公司唯一，用于区分不同业务系统。支持十进制数字或 Crockford Base32 字符串 |
+| 选项 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `systemId` | `number \| string` | 是 | 系统 ID（0 - 1048575），全公司唯一，用于区分不同业务系统。支持十进制数字或 Crockford Base32 字符串 |
+| `databaseErrorResponse` | `'generic' \| 'specific'` | 否 | 已识别的数据库可用性错误对外返回哪种错误码。默认 `generic`：返回已有的通用 `0000-503`，不暴露数据库故障类型；需要区分数据库故障时设为 `specific`：返回 `0002` 数据库错误码。两种模式都只把原始驱动异常写入服务端日志。 |
 
 `register` 内部会将 `systemId` 注册到 `ErrorCodeRegistry`，并自动添加 `ErrorCodeExceptionFilter` 为全局异常过滤器。
 
@@ -167,11 +174,12 @@ export class UserExceptions {
 
 ## ErrorCodeExceptionFilter
 
-全局异常过滤器，自动由 `ExceptionModule.register()` 注册。处理三类异常：
+全局异常过滤器，自动由 `ExceptionModule.register()` 注册。处理四类异常：
 
 1. **自定义业务异常**（`HttpException` from `@buka/nestjs-kit`）→ 使用异常自身的错误码
 2. **NestJS 内置 HTTP 异常** → 映射 HTTP 状态码到预留错误码（`moduleId: 0`）
-3. **未知异常** → 返回 `SYSTEM` 类别的 500 错误码
+3. **已识别的数据库可用性异常** → 默认返回已有的通用 `D0-****-0000-503`；`databaseErrorResponse: specific` 时返回 `DatabaseExceptions` 的 `0002` 数据库错误码。两种模式都保留原始异常到服务端日志
+4. **未知异常** → 返回 `SYSTEM` 类别的 500 错误码
 
 ### 响应格式
 
@@ -211,7 +219,7 @@ NestJS 内置 HTTP 异常会被映射到预留错误码（`moduleId: 0`）：
 | 503         | `DEGRADE`     | 503             |
 | 504         | `THIRD_PARTY` | 504             |
 
-> `moduleId: 0`（内置 HTTP 语义）与 `1`（客户端门禁）是公共号段，由 kit 占用；业务模块在 `1000` - `FZZZ` 范围内声明，见公司 `docs.specifications` 的 error-codes.md。
+> `moduleId: 0`（内置 HTTP 语义）、`1`（客户端门禁）与 `0002`（数据库可用性错误）是公共号段，由 kit 占用；业务模块在 `1000` - `FZZZ` 范围内声明，见公司 `docs.specifications` 的 error-codes.md。
 
 ### BukaExceptions — 内置异常
 
@@ -268,6 +276,20 @@ throw new ClientGateExceptions.PlanLimitReached("成员", 15, 10, [
 ```
 
 详情统一以 `type: 'client_gate'` 标识，字段按 `seq` 取（类型见 `PlanLimitDetail` 等导出）。
+
+### DatabaseExceptions — 数据库可用性错误
+
+`DatabaseExceptions` 占用公共数据库错误模块 `0002`，定义数据库暂时不可用的具体类别。过滤器先按 `classifyDatabaseUnavailableError` 的封闭白名单采集并归类数据库错误，再根据 `databaseErrorResponse` 决定返回通用错误码还是数据库错误码：
+
+| 异常 | 触发条件 | sequenceId |
+| --- | --- | --- |
+| `DatabaseExceptions.ConnectionExhausted` | PostgreSQL `53300` 连接槽耗尽 | 1 |
+| `DatabaseExceptions.ConnectionFailed` | 连接建立失败、网络类连接中断或 `ConnectionException` | 2 |
+| `DatabaseExceptions.ServerUnavailable` | `57P01` / `57P02` / `57P03` 数据库服务关闭或暂时不能连接 | 3 |
+| `DatabaseExceptions.ResourceExhausted` | 其它 `53xxx` 资源不足 | 4 |
+| `DatabaseExceptions.AcquireTimeout` | pg-pool 获取连接超时 | 5 |
+
+这些错误码均为 `SYSTEM`、HTTP 503。默认 `generic` 面向调用方只返回已有的通用 `0000-503`（`D0-****-0000-503`，固定消息「服务暂时不可用，请稍后重试」，不含数据库或基础设施等实现字样）；设为 `specific` 后可直接按 `0002` 的具体错误码判断故障类型，但仍不会拿到原始 SQLSTATE、SQL 或驱动堆栈，这些内容只写入服务端日志。未来的缓存、消息队列等可以各自拥有独立的错误码 Module，对最终用户仍共用 `0000` 的通用错误，不让 `0002` 变成含义不断扩大的聚合模块。
 
 如需禁用全局过滤器以自定义异常处理：
 

@@ -31,7 +31,8 @@ import { ConfigurableModuleClass, MODULE_OPTIONS_TOKEN, type ExceptionModuleOpti
   providers: [
     {
       provide: APP_FILTER,
-      useClass: ErrorCodeExceptionFilter,
+      inject: [MODULE_OPTIONS_TOKEN],
+      useFactory: (options: ExceptionModuleOptions) => new ErrorCodeExceptionFilter(options),
     },
   ],
 })

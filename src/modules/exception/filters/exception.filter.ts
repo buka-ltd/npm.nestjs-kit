@@ -4,15 +4,29 @@ import {
   ArgumentsHost,
   HttpException,
   HttpStatus,
+  Logger,
+  ServiceUnavailableException,
 } from '@nestjs/common'
+import { inspect } from 'node:util'
 import { Exception } from '@buka/exception'
 import { ErrorCode, ErrorCategory } from '@buka/error-codes'
 import { ErrorCodeRegistry } from '../error-code.registry.js'
 import { HttpException as BukaHttpException } from '../http-exception.js'
+import {
+  classifyDatabaseUnavailableError,
+  DatabaseUnavailableReason,
+} from '../../mikro-orm/database-error.js'
+import { DatabaseExceptions } from '../database.exceptions.js'
+import type { DatabaseErrorResponseMode } from '../exception.module-definition.js'
 
 interface HttpResponse {
   status(code: number): this
   send(body: unknown): void
+}
+
+export interface ErrorCodeExceptionFilterOptions {
+  /** 默认 generic 返回通用 0000-503；specific 返回 0002 数据库错误码 */
+  databaseErrorResponse?: DatabaseErrorResponseMode
 }
 
 // 映射 HTTP 状态码到预留错误码 (moduleId=0 为系统保留)
@@ -37,6 +51,13 @@ const HTTP_STATUS_ERROR_MAPPING: Record<number, { category: ErrorCategory; seque
  */
 @Catch()
 export class ErrorCodeExceptionFilter implements ExceptionFilter {
+  private readonly logger = new Logger(ErrorCodeExceptionFilter.name)
+  private readonly databaseErrorResponse: DatabaseErrorResponseMode
+
+  constructor(options: ErrorCodeExceptionFilterOptions = {}) {
+    this.databaseErrorResponse = options.databaseErrorResponse ?? 'generic'
+  }
+
   catch(exception: unknown, host: ArgumentsHost): void {
     const ctx = host.switchToHttp()
     const response = ctx.getResponse<HttpResponse>()
@@ -57,9 +78,26 @@ export class ErrorCodeExceptionFilter implements ExceptionFilter {
       status = exception.getStatus()
       body = this.handleHttpException(exception)
     } else {
-      // 处理未知异常
-      status = HttpStatus.INTERNAL_SERVER_ERROR
-      body = this.handleUnknownException(exception)
+      const databaseFailure = classifyDatabaseUnavailableError(exception)
+      if (databaseFailure) {
+        // 原始数据库异常只进入服务端日志；对外默认收敛为通用 503，内部服务可按配置保留数据库错误码
+        this.logger.error(
+          `数据库暂时不可用(${databaseFailure}): ${inspect(exception, { depth: 5 })}`,
+        )
+        if (this.databaseErrorResponse === 'generic') {
+          const unavailable = new ServiceUnavailableException('服务暂时不可用，请稍后重试')
+          status = unavailable.getStatus()
+          body = this.handleHttpException(unavailable)
+        } else {
+          const unavailable = this.toDatabaseException(databaseFailure)
+          status = unavailable.httpStatus
+          body = this.handleException(unavailable)
+        }
+      } else {
+        // 处理未知异常
+        status = HttpStatus.INTERNAL_SERVER_ERROR
+        body = this.handleUnknownException(exception)
+      }
     }
 
     response.status(status).send(body)
@@ -129,6 +167,21 @@ export class ErrorCodeExceptionFilter implements ExceptionFilter {
         message: 'Internal Server Error',
         details: [],
       },
+    }
+  }
+
+  private toDatabaseException(reason: DatabaseUnavailableReason): BukaHttpException {
+    switch (reason) {
+      case DatabaseUnavailableReason.CONNECTION_EXHAUSTED:
+        return new DatabaseExceptions.ConnectionExhausted()
+      case DatabaseUnavailableReason.CONNECTION_FAILED:
+        return new DatabaseExceptions.ConnectionFailed()
+      case DatabaseUnavailableReason.SERVER_UNAVAILABLE:
+        return new DatabaseExceptions.ServerUnavailable()
+      case DatabaseUnavailableReason.RESOURCE_EXHAUSTED:
+        return new DatabaseExceptions.ResourceExhausted()
+      case DatabaseUnavailableReason.ACQUIRE_TIMEOUT:
+        return new DatabaseExceptions.AcquireTimeout()
     }
   }
 }

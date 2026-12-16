@@ -48,6 +48,7 @@ export type {
 // NestJS 模块
 export { ExceptionModule } from './exception.module.js'
 export type { ExceptionModuleOptions as ExceptionNestModuleOptions } from './exception.module-definition.js'
+export type { DatabaseErrorResponseMode } from './exception.module-definition.js'
 
 // 内置异常 (moduleId: 0)
 export { BukaExceptions } from './buka.exceptions.js'
@@ -65,8 +66,12 @@ export type {
   PlanLimitDetail,
 } from './client-gate.exceptions.js'
 
+// 数据库可用性错误定义 (moduleId: 0002)；默认由过滤器收敛为通用 0000-503
+export { DatabaseExceptions } from './database.exceptions.js'
+
 // 过滤器
 export { ErrorCodeExceptionFilter } from './filters/exception.filter.js'
+export type { ErrorCodeExceptionFilterOptions } from './filters/exception.filter.js'
 
 // Re-export from @buka/exception for convenience
 export { type ExceptionDetail } from '@buka/exception'

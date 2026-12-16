@@ -6,3 +6,4 @@ export { Column, Cardinality, EntityRef } from './decorators/index.js'
 
 export * from './database.config.js'
 export * from './types/index.js'
+export * from './database-error.js'
