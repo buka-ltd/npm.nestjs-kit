@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.12.0](https://github.com/buka-ltd/npm.nestjs-kit/compare/v4.11.0...v4.12.0) (2026-12-22)
+
+
+### Features
+
+* **object-storage:** 新增幂等删除 removeIfExists ([4c2d83b](https://github.com/buka-ltd/npm.nestjs-kit/commit/4c2d83b8a8469b1b27e973ec40443258afc9769f))
+
 ## [4.11.0](https://github.com/buka-ltd/npm.nestjs-kit/compare/v4.10.0...v4.11.0) (2026-12-16)
 
 
