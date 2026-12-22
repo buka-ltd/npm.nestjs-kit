@@ -1,7 +1,7 @@
 ---
 name: nestjs-kit-object-storage
 description: >
-  在 NestJS 代码里上传或下载文件、生成预签名 URL、查询元数据与存在性、删除对象、配置对象存储时加载本 skill。覆盖 S3 与 MinIO、getSignedUrl、ObjectStorageModule(endpoint/bucket/prefix/forcePathStyle)、ObjectStorageModuleConfig 读环境变量、Readable 流的消费与销毁、prefix 两级语义。
+  在 NestJS 代码里上传或下载文件、生成预签名 URL、查询元数据与存在性、删除对象、幂等删除对象、配置对象存储时加载本 skill。覆盖 S3 与 MinIO、getSignedUrl、removeIfExists、ObjectStorageModule(endpoint/bucket/prefix/forcePathStyle)、ObjectStorageModuleConfig 读环境变量、Readable 流的消费与销毁、prefix 两级语义。
 ---
 
 # 对象存储(ObjectStorageModule)
@@ -16,6 +16,7 @@ description: >
 | 下载对象(流) | `service.get(path)` → `Readable` |
 | 上传(string/Buffer/流) | `service.upload(path, contents)` |
 | 元数据 / 存在性 / 删除 | `getMetadata` / `exists` / `remove` |
+| 清理流程幂等删除 | `service.removeIfExists(path)` → `boolean` |
 | 临时下载链接 | `getSignedUrl(path, expiresInSecond)` |
 | 拼接配置前缀 | `service.prefix(path)` 或方法传 `{ prefix: true }` |
 | 环境变量配置 | `ObjectStorageModuleConfig`(配合 `@buka/nestjs-config`) |
@@ -49,7 +50,7 @@ export class AppModule {}
 
 配置也可走 `@buka/nestjs-config`:`@Configuration('S3') class S3Config extends ObjectStorageModuleConfig {}`,字段自带校验(`endpoint` 要求 `@IsUrl`)。S3 客户端在 `onModuleInit` 时初始化,连接信息错误会在首次操作暴露。
 
-## Service 六个方法
+## Service 方法
 
 ```typescript
 import { ObjectStorageService } from '@buka/nestjs-kit'
@@ -69,6 +70,7 @@ await this.storage.upload('backups/data.zip', createReadStream('/path.zip'))
 await this.storage.getMetadata('documents/report.pdf')
 await this.storage.exists('documents/report.pdf')
 await this.storage.remove('documents/report.pdf')
+await this.storage.removeIfExists('documents/report.pdf') // 不存在也按成功，返回 false
 
 // 预签名 URL:临时授权访问私有对象(秒)
 const url = await this.storage.getSignedUrl('documents/report.pdf', 3600)
@@ -95,7 +97,8 @@ await this.storage.upload(`avatars/${userId}.png`, file, { prefix: true })
 
 ## 注意事项
 
-- `exists` 的实现依赖 `getMetadata`/HeadObject 的异常判断,某些兼容服务对 404 语义不同时可能误判,必要时包一层重试
+- 清理流程（重试、批量回收、注销清理）用 `removeIfExists`:对象本来不存在按成功处理,其它错误继续抛出;不要自行 `try/catch remove`
+- 「对象不存在」统一由 `isObjectNotFoundError` 判断(`NotFound` / `NoSuchKey` 错误名或 `$metadata.httpStatusCode === 404`),`exists` 与 `removeIfExists` 使用同一口径;需要自行区分错误时可从包根导入
 - `forcePathStyle` 忘记开启是 MinIO 联调最常见的 400 来源(AWS SDK 3.x 默认虚拟主机风格)
 - 私有对象一律 `getSignedUrl` 临时授权:bucket 公开读会让任意持有 URL 的访问者绕过授权
 - 大文件用流上传(分片交给 lib-storage):`readFileSync` 全量进内存会撑爆服务内存

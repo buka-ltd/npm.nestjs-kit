@@ -4,6 +4,7 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import { Upload } from '@aws-sdk/lib-storage'
 import type { ObjectStorageModuleOptions, ObjectStorageOptions } from './types'
 import { MODULE_OPTIONS_TOKEN } from './object-storage.module-definition'
+import { isObjectNotFoundError } from './utils/object-storage-errors.js'
 import { Readable } from 'node:stream'
 
 
@@ -157,7 +158,7 @@ export class ObjectStorageService implements OnModuleInit {
       await this.client.send(command)
       return true
     } catch (err) {
-      if (err instanceof Error && err.name === 'NotFound') return false
+      if (isObjectNotFoundError(err)) return false
       this.logger.error(`对象存储检查文件存在性失败, bucket: ${this.config.bucket}, key: ${key}`, err instanceof Error ? err.stack : undefined)
       throw err
     }
@@ -167,6 +168,23 @@ export class ObjectStorageService implements OnModuleInit {
    * 删除指定路径的文件。
    */
   async remove(path: string, options?: ObjectStorageOptions): Promise<void> {
+    await this.deleteObject(path, options, false)
+  }
+
+  /**
+   * 删除指定路径的文件；对象本来就不存在时按成功处理。
+   *
+   * @returns true 表示删除成功，false 表示对象本来就不存在
+   */
+  async removeIfExists(path: string, options?: ObjectStorageOptions): Promise<boolean> {
+    return this.deleteObject(path, options, true)
+  }
+
+  private async deleteObject(
+    path: string,
+    options: ObjectStorageOptions | undefined,
+    ignoreNotFound: boolean,
+  ): Promise<boolean> {
     const key = this.buildPath(path, options)
     const command = new DeleteObjectCommand({
       Bucket: this.config.bucket,
@@ -175,7 +193,9 @@ export class ObjectStorageService implements OnModuleInit {
 
     try {
       await this.client.send(command)
+      return true
     } catch (err) {
+      if (ignoreNotFound && isObjectNotFoundError(err)) return false
       this.logger.error(`对象存储删除文件失败, bucket: ${this.config.bucket}, key: ${key}`, err instanceof Error ? err.stack : undefined)
       throw err
     }

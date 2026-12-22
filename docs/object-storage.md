@@ -117,6 +117,25 @@ if (!fileExists) {
 async remove(path: string, options?: ObjectStorageOptions): Promise<void>
 ```
 
+### removeIfExists
+
+幂等删除对象：对象本来就不存在时按成功处理。
+
+```typescript
+async removeIfExists(path: string, options?: ObjectStorageOptions): Promise<boolean>
+```
+
+返回 `true` 表示删除成功，`false` 表示对象本来就不存在；其它错误继续抛出，且不额外发起存在性查询。清理流程（重试、批量回收、注销清理）应使用该方法，不要自行 `try/catch remove`。
+
+```typescript
+const deleted = await storageService.removeIfExists('documents/report.pdf', { prefix: true })
+if (!deleted) {
+  // 对象本来就不存在
+}
+```
+
+「对象不存在」的判断由 `isObjectNotFoundError(error)` 统一完成（识别 `NotFound` / `NoSuchKey` 错误名与 `$metadata.httpStatusCode === 404`），`exists` 也使用同一判断口径。需要区分具体错误时可从包根导入该函数。
+
 ### getSignedUrl
 
 生成预签名 URL，用于临时授权访问私有对象。
