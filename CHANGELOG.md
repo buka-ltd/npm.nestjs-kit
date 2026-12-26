@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.13.0](https://github.com/buka-ltd/npm.nestjs-kit/compare/v4.12.0...v4.13.0) (2026-12-26)
+
+
+### Features
+
+* **converters:** 支持响应体自定义 meta 扩展 ([760bc0e](https://github.com/buka-ltd/npm.nestjs-kit/commit/760bc0e1a2801c073d3975ec8e0324d729cd380c))
+
 ## [4.12.0](https://github.com/buka-ltd/npm.nestjs-kit/compare/v4.11.0...v4.12.0) (2026-12-22)
 
 
