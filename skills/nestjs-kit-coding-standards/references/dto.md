@@ -25,8 +25,8 @@
 | 选取/排除字段派生 | `PickType(Dto, keys)` / `OmitType(Dto, keys)` |
 | 全部字段可选 | `PartialType(Dto)` |
 | 合并多个 DTO | `IntersectionType(A, B, ...)` |
-| 单条响应包装 | `ResponseBodyType(Dto)`(`.from(data)`) |
-| 列表响应包装 | `ListResponseBodyType(Dto, mode?)`(`.fromSlice(slice)`) |
+| 单条响应包装 | `ResponseBodyType(Dto, MetaDto?)`(默认 `.from(data)`;传 meta 类时 `.from(data, meta)`) |
+| 列表响应包装 | `ListResponseBodyType(Dto, mode?, MetaDto?)`(默认 `.fromSlice(slice)`;传 meta 类时 `.fromSlice(slice, meta)`) |
 | 从实体派生响应 DTO | `EntityDto(Entity)` |
 | 仅主键的实体引用 | `PrimaryKeyType(Entity)` 或 `@EntityRef(() => Entity)` |
 | URN 字段校验 | `@IsUrn()` / `@IsDomainUrn()` / `@MatchesUrn(pattern)` |
@@ -113,25 +113,32 @@ class StudentBriefDto extends IntersectionType(StudentNameDto, StudentRelationDt
 
 ## 响应体包装
 
-结构统一 `{ data, meta }`:
+默认单条响应为 `{ data }`,列表响应为 `{ data, meta: { pagination } }`;需要额外 meta 时传入 meta 模型类:
 
 ```typescript
-import { ResponseBodyType, ListResponseBodyType } from '@buka/nestjs-kit'
+import { Model, Property, ResponseBodyType, ListResponseBodyType } from '@buka/nestjs-kit'
+
+@Model()
+class StudentMetaDto {
+  @Property({ schema: { type: 'number', description: '未读消息总数' } })
+  unreadMessageCount!: number
+}
 
 class GetStudentResponseDto extends ResponseBodyType(StudentDetailDto) {}
+class GetStudentWithMetaResponseDto extends ResponseBodyType(StudentDetailDto, StudentMetaDto) {}
 class ListStudentsResponseDto extends ListResponseBodyType(StudentBriefDto, 'offset') {}
+class ListStudentsWithMetaResponseDto extends ListResponseBodyType(StudentBriefDto, 'offset', StudentMetaDto) {}
 
 // Controller
 return GetStudentResponseDto.from(studentDetail)
+return GetStudentWithMetaResponseDto.from(studentDetail, { unreadMessageCount: 3 })
 return ListStudentsResponseDto.fromSlice(slice)   // Slice 见 [references/query.md](query.md)
-const body: GetStudentResponseDto = {
-  data: studentDetail,
-  meta: { /* 任意扩展 */ },
-}
+return ListStudentsWithMetaResponseDto.fromSlice(slice, { unreadMessageCount: 3 })
 ```
 
-- `ListResponseBodyType(Dto, mode)`:`'offset'` → `meta.pagination` 为 `OffsetPagination`;`'cursor'` → `CursorPagination`
-- 包装类内置 `toJSON()`:按 `@Model` 元数据**递归序列化** `data`。实体可直接放入——已 populate 的关联完整序列化、未 populate 的 `Ref` 输出 `{ id }`、lazy 集合自动忽略,无需手写 plainToClass/删字段
+- 传入 `metaClassRef` 时,`from()` / `fromSlice()` 的 `meta` 参数必填,运行时缺失抛 `TypeError`;Swagger 的 `meta` schema 由该模型类生成。meta 模型类字段用 `@Property({ schema: ... })` 等同时注册 Model 元数据与 Swagger 的装饰器,仅 `@ApiProperty()` 不会递归序列化 meta
+- `ListResponseBodyType(Dto, mode)`: `'offset'` → `meta.pagination` 为 `OffsetPagination`;`'cursor'` → `CursorPagination`。传额外 meta 时 `pagination` 是保留字段,meta 模型类不要声明同名字段;使用默认分页模式时 `mode` 传 `undefined`
+- 包装类内置 `toJSON()`:按 `@Model` 元数据**递归序列化** `data`,传入 meta 模型类时也递归序列化额外 meta。实体可直接放入——已 populate 的关联完整序列化、未 populate 的 `Ref` 输出 `{ id }`、lazy 集合自动忽略,无需手写 plainToClass/删字段
 
 ## 实体派生 DTO
 

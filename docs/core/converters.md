@@ -157,7 +157,7 @@ class FullUserDto extends IntersectionType(UserBase, UserExtra) {}
 
 ### ResponseBodyType
 
-生成**单对象响应包装类**，结构为 `{ data }` 形式。
+生成**单对象响应包装类**，默认结构为 `{ data }`；传入 meta 模型类后结构为 `{ data, meta }`。
 
 **函数签名**
 
@@ -165,23 +165,40 @@ class FullUserDto extends IntersectionType(UserBase, UserExtra) {}
 function ResponseBodyType<T extends object>(
   classRef: Class<T>
 ): Class<IResponseBody<T>> & { from(data: T): IResponseBody<T> }
+
+function ResponseBodyType<T extends object, META extends object>(
+  classRef: Class<T>,
+  metaClassRef: Class<META>
+): Class<IResponseBody<T, META> & { meta: META }> & {
+  from(data: T, meta: META): IResponseBody<T, META> & { meta: META }
+}
 ```
 
 **响应体结构**
 
 ```typescript
-interface IResponseBody<DATA> {
+interface IResponseBody<DATA, META extends object = { [key: string]: any }> {
   data: DATA
-  meta: { [key: string]: any }
+  meta?: META
 }
 ```
+
+不传 `metaClassRef` 时运行时仍只输出 `{ data }`，类型上 `meta` 也为可选，与原有行为一致；传入 `metaClassRef` 时响应结构为 `{ data, meta }`，`meta` 必填。
 
 **示例**
 
 ```typescript
-import { ResponseBodyType } from '@buka/nestjs-kit'
+import { Property, ResponseBodyType } from '@buka/nestjs-kit'
+
+class UserMetaDto {
+  @Property({
+    schema: { type: 'number', description: '示例 meta' },
+  })
+  total!: number
+}
 
 class UserResponseBody extends ResponseBodyType(User) {}
+class UserResponseWithMetaBody extends ResponseBodyType(User, UserMetaDto) {}
 
 // 在 Controller 中使用
 @Get(':id')
@@ -189,9 +206,17 @@ async findOne(@Param('id') id: string): Promise<UserResponseBody> {
   const user = await this.userService.findOne(id)
   return UserResponseBody.from(user)
 }
+
+@Get(':id/with-meta')
+async findOneWithMeta(@Param('id') id: string): Promise<UserResponseWithMetaBody> {
+  const user = await this.userService.findOne(id)
+  return UserResponseWithMetaBody.from(user, { total: 1 })
+}
 ```
 
 > `ResponseBodyType` 内部使用 `@Composite()` 装饰 `data` 属性，自动生成 Swagger 文档。
+>
+> 传入 `metaClassRef` 后会额外为 `meta` 生成 schema，`from(data, meta)` 的 `meta` 参数为必填，运行时缺失也会抛出 `TypeError`。meta 模型类需要使用 `@Property({ schema: ... })` 等同时注册 Model 元数据与 Swagger 的装饰器；仅用 `@ApiProperty()` 不会注册 Model 元数据，`toJSON()` 不会递归序列化 meta。
 
 **自动序列化**
 
@@ -203,7 +228,7 @@ async findOne(@Param('id') id: string): Promise<UserResponseBody> {
 
 ### ListResponseBodyType
 
-生成**列表响应包装类**，结构为 `{ data[], meta: { pagination } }` 形式，支持偏移分页和游标分页。
+生成**列表响应包装类**，结构为 `{ data[], meta: { pagination } }` 形式，支持偏移分页、游标分页以及额外 meta 扩展。
 
 **函数签名**
 
@@ -212,6 +237,14 @@ function ListResponseBodyType<T extends object, MODE extends 'offset' | 'cursor'
   classRef: Type<T>,
   mode?: MODE
 ): Class<IListResponseBody<T, MODE>> & { fromSlice(slice: Slice<T>): IListResponseBody<T, MODE> }
+
+function ListResponseBodyType<T extends object, MODE extends 'offset' | 'cursor', META extends object>(
+  classRef: Type<T>,
+  mode: MODE | undefined,
+  metaClassRef: Type<META>
+): Class<IListResponseBody<T, MODE, META>> & {
+  fromSlice(slice: Slice<T>, meta: Omit<META, 'pagination'>): IListResponseBody<T, MODE, META>
+}
 ```
 
 **参数**
@@ -220,25 +253,34 @@ function ListResponseBodyType<T extends object, MODE extends 'offset' | 'cursor'
 | --- | --- | --- |
 | `classRef` | `Type<T>` | 列表元素的模型类 |
 | `mode` | `'offset' \| 'cursor'` | 分页模式。`'offset'` 使用 `OffsetPagination`，`'cursor'` 使用 `CursorPagination` |
+| `metaClassRef` | `Type<META>` | 可选的额外 meta 模型类。传入后 `fromSlice(slice, meta)` 的 `meta` 必填 |
 
 **响应体结构**
 
 ```typescript
-interface IListResponseBody<DATA, MODE> {
+interface IListResponseBody<DATA, MODE, META extends object = { [key: string]: any }> {
   data: DATA[]
   meta: {
     pagination: OffsetPagination | CursorPagination  // 取决于 MODE
-  }
+  } & Omit<META, 'pagination'>
 }
 ```
 
 **示例**
 
 ```typescript
-import { ListResponseBodyType } from '@buka/nestjs-kit'
+import { ListResponseBodyType, Property } from '@buka/nestjs-kit'
+
+class UserListMetaDto {
+  @Property({
+    schema: { type: 'number', description: '未读消息总数' },
+  })
+  unreadMessageCount!: number
+}
 
 // 偏移分页
 class UserListResponseBody extends ListResponseBodyType(User, 'offset') {}
+class UserListResponseWithMetaBody extends ListResponseBodyType(User, 'offset', UserListMetaDto) {}
 
 // 在 Controller 中使用
 @Get()
@@ -246,13 +288,21 @@ async findAll(): Promise<UserListResponseBody> {
   const slice = await this.userService.findAll()
   return UserListResponseBody.fromSlice(slice)
 }
+
+@Get('with-meta')
+async findAllWithMeta(): Promise<UserListResponseWithMetaBody> {
+  const slice = await this.userService.findAll()
+  return UserListResponseWithMetaBody.fromSlice(slice, { unreadMessageCount: 3 })
+}
 ```
 
 > `fromSlice` 方法接受 `Slice<T>` 对象，自动提取 `data` 和 `pagination` 信息。
+>
+> 传入 `metaClassRef` 后，额外 meta 会与分页 meta 合并：`pagination` 是保留字段，始终使用 `slice.pagination`，即使额外 meta 中声明了同名字段也会被覆盖。需要扩展 meta 但使用默认分页模式时，将 `mode` 传为 `undefined`，例如 `ListResponseBodyType(User, undefined, UserListMetaDto)`。为避免 Swagger schema 中出现重复或冲突定义，meta 模型类不应声明 `pagination` 字段。
 
 **自动序列化**
 
-`ListResponseBodyType` 生成的类内置了 `toJSON()` 方法，在 JSON 序列化时会根据 `@Model()` 元数据递归处理 `data` 数组中的每个元素。对于 MikroORM 实体，已 populate 的关联会完整序列化，未 populate 的关联仅返回主键，无需手动处理。
+`ListResponseBodyType` 生成的类内置了 `toJSON()` 方法，在 JSON 序列化时会根据 `@Model()` 元数据递归处理 `data` 数组中的每个元素。对于 MikroORM 实体，已 populate 的关联会完整序列化，未 populate 的关联仅返回主键，无需手动处理。传入 `metaClassRef` 时，额外 meta 也会按该模型类递归序列化。
 
 > `lazy: true` 的属性（如 `OneToMany`、`ManyToMany` 集合）默认不注册 Swagger schema，因此不会出现在 Swagger schema 中。这确保了 API 类型与 `findOne()` 不加 populate 的运行时结果一致。如需在响应中包含 lazy 属性，请使用 [EntityDto](/mikro-orm#entitydto) 派生 DTO 并手动声明。详见 [懒加载属性](/core/models#懒加载属性lazy)。
 

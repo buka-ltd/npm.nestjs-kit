@@ -105,5 +105,5 @@ controller 是请求工作单元的提交点:
 
 - 业务逻辑下沉 service(见 [references/service.md](service.md)),`@IsBrowserRequest` 的格式差异化除外
 - `@IsBrowserRequest` 用于内容差异化,不用于安全鉴权
-- 响应统一用 `.from()/.fromSlice()` 构造(见 [references/dto.md](dto.md)),保持 `{data, meta}` 结构一致
+- 响应统一用 `.from()/.fromSlice()` 构造(见 [references/dto.md](dto.md));需要额外 meta 时传 `metaClassRef` 并调用 `.from(data, meta)` / `.fromSlice(slice, meta)`,不手写响应包装对象
 - 方法重命名/迁移时同步 JSDoc 与 operationId 检查(重命名同步检查清单见 [SKILL.md 注意事项](../SKILL.md#注意事项))

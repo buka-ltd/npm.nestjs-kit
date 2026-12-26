@@ -1,7 +1,5 @@
-export interface IResponseBody<DATA> {
+export interface IResponseBody<DATA, META extends object = { [key: string]: any }> {
   data: DATA
 
-  meta: {
-    [key: string]: any
-  }
+  meta?: META
 }

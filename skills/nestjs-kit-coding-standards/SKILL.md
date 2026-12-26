@@ -37,8 +37,8 @@ CreateXxxRequestDto(显式声明字段,@Model/@Property/@EntityRef 等)
   → command interface(聚合 service 入参,放 commands/,见 [references/service.md](references/service.md))
   → 实体(@Entity + Column.*/Cardinality.*,见 [references/entity.md](references/entity.md))
   → XxxBriefDto = EntityDto(Entity) / XxxDetailDto = EntityDto(Entity) 显式补 lazy 字段
-  → {Fn}ResponseDto = ResponseBodyType(XxxDetailDto) / ListResponseBodyType(XxxBriefDto, mode)
-  → controller 返回 .from(entity) / .fromSlice(slice)
+  → {Fn}ResponseDto = ResponseBodyType(XxxDetailDto, XxxMetaDto?) / ListResponseBodyType(XxxBriefDto, mode, XxxMetaDto?)
+  → controller 返回 .from(entity, meta?) / .fromSlice(slice, meta?)
 ```
 
 ### 事务红线
@@ -79,7 +79,7 @@ CreateXxxRequestDto(显式声明字段,@Model/@Property/@EntityRef 等)
 | 请求体校验转换 | 全局 `BukaValidationPipe`(由 `BukaModule` 注册;`@EntityRef` 自动转 wrapped `Ref`) |
 | 事务提交 | controller handler 末尾统一 `await this.em.flush()`;service 非计数器等原子场景不 flush |
 | 抛出异常 | `@ModuleExceptions` 声明的异常工厂(规范见 [nestjs-kit-exception](../nestjs-kit-exception/SKILL.md)) |
-| 响应结构 | 统一 `{ data, meta }`:单条 `ResponseBodyType.from()`,列表 `ListResponseBodyType.fromSlice()` |
+| 响应结构 | 默认单条 `{ data }`、列表 `{ data, meta: { pagination } }`;需要额外 meta 时传 `metaClassRef`。统一用 `ResponseBodyType.from()` / `ListResponseBodyType.fromSlice()` 构造,不手写包装对象 |
 
 ## 业务模块目录组织
 
